@@ -12,8 +12,8 @@
  * `BENCHWARMER_PROVIDER_ALLOW` and `BENCHWARMER_PROVIDER_DENY`, comma-separated
  * provider ids: the application sets both for every harness it starts, and an
  * operator running the harness by hand sets them the same way. An empty or
- * absent allow list means every provider pi-ai knows; deny removes ids from
- * whatever allow leaves.
+ * absent allow list means all supported providers; deny removes ids from
+ * whatever allow leaves. Project exclusions always take precedence.
  *
  * A provider's endpoint can be redirected through a pass-through gateway (one
  * that accepts the vendor's own request format and swaps credentials) by
@@ -27,6 +27,12 @@ import { createModels, type MutableModels, type Provider } from '@earendil-works
 
 export const PROVIDER_ALLOW_ENV = 'BENCHWARMER_PROVIDER_ALLOW';
 export const PROVIDER_DENY_ENV = 'BENCHWARMER_PROVIDER_DENY';
+
+const EXCLUDED_PROVIDERS: ReadonlySet<string> = new Set(['groq', 'xai', 'x-ai']);
+
+export function supportedModelId(id: string): boolean {
+	return !id.toLowerCase().split('/').slice(0, -1).some((namespace) => EXCLUDED_PROVIDERS.has(namespace));
+}
 
 /** The operator's provider lists as read from `env`; both empty when unset. */
 export interface ProviderLists {
@@ -49,7 +55,7 @@ export function providerLists(env: NodeJS.ProcessEnv = process.env): ProviderLis
 
 /** Whether `provider` may be registered under `lists`. */
 export function providerAllowed(provider: string, lists: ProviderLists): boolean {
-	if (lists.deny.has(provider)) return false;
+	if (EXCLUDED_PROVIDERS.has(provider.toLowerCase()) || lists.deny.has(provider)) return false;
 	return lists.allow.size === 0 || lists.allow.has(provider);
 }
 
@@ -85,19 +91,18 @@ export function providerBaseUrlOverride(provider: string, env: NodeJS.ProcessEnv
 	return value.replace(/\/+$/, '');
 }
 
-/** `provider` with its own and every model's base URL replaced by `baseUrl`. */
-function withBaseUrl(provider: Provider, baseUrl: string): Provider {
-	const retarget = <T extends { baseUrl: string }>(model: T): T => ({ ...model, baseUrl });
-	const wrapped: Provider = {
+function configureProvider(provider: Provider, override: string | null): Provider {
+	const prepare = <T extends { id: string; baseUrl: string }>(models: readonly T[]): T[] =>
+		models.filter((model) => supportedModelId(model.id)).map((model) =>
+			override ? { ...model, baseUrl: override } : model
+		);
+	const getAllModels = provider.getAllModels?.bind(provider);
+	return {
 		...provider,
-		baseUrl,
-		getModels: () => provider.getModels().map(retarget)
+		...(override ? { baseUrl: override } : {}),
+		getModels: () => prepare(provider.getModels()),
+		...(getAllModels ? { getAllModels: () => prepare(getAllModels()) } : {})
 	};
-	if (provider.getAllModels) {
-		const getAllModels = provider.getAllModels.bind(provider);
-		wrapped.getAllModels = () => getAllModels().map(retarget);
-	}
-	return wrapped;
 }
 
 /** A models collection with every pi-ai provider the lists in `env` permit, honoring base URL overrides. */
@@ -107,7 +112,7 @@ export function createHarnessModels(env: NodeJS.ProcessEnv = process.env): Mutab
 	for (const provider of builtinProviders()) {
 		if (!providerAllowed(provider.id, lists)) continue;
 		const override = providerBaseUrlOverride(provider.id, env);
-		models.setProvider(override ? withBaseUrl(provider, override) : provider);
+		models.setProvider(configureProvider(provider, override));
 	}
 	return models;
 }

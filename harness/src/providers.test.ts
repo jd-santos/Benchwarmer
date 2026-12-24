@@ -12,11 +12,12 @@ import {
 } from './providers.ts';
 
 describe('providers', () => {
-	it('registers the whole pi-ai catalog when no provider lists are set', () => {
+	it('registers only supported providers when no provider lists are set', () => {
 		const ids = providerIds({});
 		expect(ids).toEqual(
 			builtinProviders()
 				.map((provider) => provider.id)
+				.filter((id) => id !== 'groq' && id !== 'xai')
 				.sort()
 		);
 		for (const expected of ['anthropic', 'openai', 'openrouter', 'google', 'mistral']) {
@@ -25,6 +26,14 @@ describe('providers', () => {
 		const models = createHarnessModels({});
 		expect(models.getProvider('openrouter')).toBeDefined();
 		expect(models.getModels('openrouter').length).toBeGreaterThan(0);
+	});
+
+	it('never registers excluded providers, even when explicitly allowed', () => {
+		expect(providerIds({ BENCHWARMER_PROVIDER_ALLOW: 'anthropic,groq,xai' })).toEqual([
+			'anthropic'
+		]);
+		const lists = providerLists({ BENCHWARMER_PROVIDER_ALLOW: 'groq,xai' });
+		for (const id of ['groq', 'xai']) expect(providerAllowed(id, lists)).toBe(false);
 	});
 
 	it('reads the allow and deny lists from the environment', () => {

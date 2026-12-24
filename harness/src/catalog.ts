@@ -25,7 +25,8 @@ import {
 	COMMON_PROVIDER_KEYS,
 	createHarnessModels,
 	providerBaseUrlOverride,
-	providersWithKeys
+	providersWithKeys,
+	supportedModelId
 } from './providers.ts';
 
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -416,6 +417,7 @@ export async function buildCatalog(options: CatalogFetchOptions = {}): Promise<M
 		const siblings = [...piModels.values()];
 		const entries: CatalogModel[] = [];
 		for (const id of ids) {
+			if (!supportedModelId(id)) continue;
 			const pi = piModels.get(id);
 			const dev = devModels[id];
 			const fromList = listed?.get(id);
@@ -516,6 +518,9 @@ export async function resolveModel(
 	id: string,
 	options: ResolveModelOptions = {}
 ): Promise<ResolvedModel> {
+	if (!supportedModelId(`${provider}/${id}`)) {
+		throw new Error(`Model ${provider}/${id} is not supported by Benchwarmer.`);
+	}
 	const known = models.getModel(provider, id);
 	if (known) return { model: known, pricingSource: 'pi-ai model catalog estimate' };
 	const log = options.log ?? (() => undefined);

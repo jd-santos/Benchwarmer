@@ -138,7 +138,8 @@ def _serve(
             if settings.import_roots
             else "none"
         ),
-        f"provider allow list: {', '.join(settings.provider_allow) or 'every provider'}",
+        f"provider allow list: "
+        f"{', '.join(settings.provider_allow) or 'all supported providers'}",
         f"provider deny list: {', '.join(settings.provider_deny) or 'none'}",
         f"listen: http://{host}:{port}/",
     ]
@@ -285,8 +286,8 @@ host = "{DEFAULT_HOST}"
 port = {DEFAULT_PORT}
 
 [providers]
-# Provider ids the harness may register. An empty allow list means every
-# provider the harness knows; deny removes ids from whatever allow leaves.
+# An empty allow list means all supported providers. The deny list narrows
+# this further. An allow list cannot override project exclusions.
 allow = []
 deny = []
 """

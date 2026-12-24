@@ -53,7 +53,7 @@ deny = []
 | `[paths] ui_root` | `BENCHWARMER_UI_ROOT` | unset; `benchwarmer serve` falls back to `web/build` in the checkout when it holds `200.html` | The built Svelte application the API serves from the same origin. The Uvicorn factory (`benchwarmer.api.app:create_app`) requires it; `benchwarmer serve` requires it only outside a built checkout ([ADR 0003](decisions/0003-serving-supervision.md)). |
 | `[server] host` | `BENCHWARMER_HOST` | `127.0.0.1` | The listen address for `benchwarmer serve`. Keep loopback; private access goes through Tailscale Serve. |
 | `[server] port` | `BENCHWARMER_PORT` | `8000` | The listen port for `benchwarmer serve`, 1 through 65535. |
-| `[providers] allow` | `BENCHWARMER_PROVIDER_ALLOW` (comma-separated) | empty | Provider ids the harness may register. Empty means every provider the pinned pi-ai catalog knows. |
+| `[providers] allow` | `BENCHWARMER_PROVIDER_ALLOW` (comma-separated) | empty | Provider ids the harness may register. Empty means every provider Benchwarmer supports. |
 | `[providers] deny` | `BENCHWARMER_PROVIDER_DENY` (comma-separated) | empty | Provider ids removed from whatever the allow list leaves. |
 
 `benchwarmer serve --host` and `--port` override both layers for one run.
@@ -66,9 +66,16 @@ environment of every harness process it starts (the model listing behind the
 Bundles page and each approved plan), always both, so the harness sees exactly
 the configured lists and nothing inherited from the shell. An operator who
 runs the harness by hand sets the same two variables, or leaves them unset to
-register every provider. Provider keys (`ANTHROPIC_API_KEY`,
-`OPENROUTER_API_KEY`, and so on) are not settings; they stay in the process
-environment and are never written to the file. See
+register all supported providers.
+
+Benchwarmer excludes the provider IDs `groq` and `xai`, including the `x-ai`
+alias. Catalogs also omit model IDs under the `groq/`, `xai/`, and `x-ai/`
+namespaces. Neither an allow list nor a base URL override restores those IDs.
+These checks apply to the provider and model Benchwarmer selects. They do not
+control which upstream host a gateway uses to serve an otherwise allowed model.
+
+Provider keys (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, and so on) stay in
+the process environment and are never written to the file. See
 [harness/README.md](../harness/README.md).
 
 ## Commands
@@ -83,7 +90,7 @@ environment and are never written to the file. See
 ## Precedence examples
 
 - No file, no variables: platform data root, no imports, no harness, no UI
-  root, `127.0.0.1:8000`, every provider.
+  root, `127.0.0.1:8000`, all supported providers.
 - `benchwarmer.toml` in the data root sets `port = 8765`; the shell exports
   `BENCHWARMER_PORT=9000`: the server listens on 9000.
 - The file sets `harness_dir`; the shell exports `BENCHWARMER_HARNESS_DIR=`
