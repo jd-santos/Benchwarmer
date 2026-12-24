@@ -5,12 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ConversationsResponse } from '$lib/api/types';
 import { summary } from '$lib/conversations/fixtures';
 import Page from './+page.svelte';
+import { _filtersFrom, type ConversationFilters } from './+page';
 
-const noFilters = { q: '', sourceId: '', offset: 0 };
+const noFilters = _filtersFrom(new URLSearchParams());
 
 function renderPage(
 	conversations: Promise<ConversationsResponse>,
-	filters: { q: string; sourceId: string; offset: number } = noFilters
+	filters: ConversationFilters = noFilters
 ) {
 	return render(Page, {
 		props: {
@@ -22,13 +23,17 @@ function renderPage(
 
 afterEach(cleanup);
 
-describe('conversation list page', () => {
-	it('lists conversations with captured metadata', async () => {
-		const { findByRole, getByText } = renderPage(
+describe('conversation table', () => {
+	it('uses native table semantics and shows captured metadata', async () => {
+		const { findByRole, getByRole, getByText } = renderPage(
 			Promise.resolve({ items: [summary], total: 1, limit: 50, offset: 0 })
 		);
 
-		expect(await findByRole('link', { name: 'Refund investigation' })).toBeTruthy();
+		expect(await findByRole('table', { name: 'Conversations' })).toBeTruthy();
+		expect(getByRole('link', { name: 'Refund investigation' })).toBeTruthy();
+		expect(getByRole('columnheader', { name: 'Last activity' }).getAttribute('aria-sort')).toBe(
+			'descending'
+		);
 		expect(getByText('1 conversation')).toBeTruthy();
 		expect(getByText('Mar 1, 2026, 11:18 AM UTC')).toBeTruthy();
 		expect(getByText('2 branches')).toBeTruthy();
@@ -68,6 +73,46 @@ describe('conversation list page', () => {
 
 		const search = renderPage(Promise.resolve(empty), { ...noFilters, q: 'missing' });
 		expect(await search.findByRole('heading', { name: 'No matching conversations' })).toBeTruthy();
+	});
+
+	it('renders source sections in API order and preserves URL state across pages', async () => {
+		const filters = _filtersFrom(
+			new URLSearchParams(
+				'q=refund&source=custom&active_since=2026-02-01&sort=messages_asc&group=source'
+			)
+		);
+		const { findByRole, getByRole } = renderPage(
+			Promise.resolve({ items: [summary], total: 80, limit: 50, offset: 0 }),
+			filters
+		);
+		const table = await findByRole('table', { name: 'Conversations grouped by source' });
+		expect(table.querySelector('tbody th[scope="rowgroup"]')?.textContent).toBe(
+			summary.source.display_name
+		);
+		const next = getByRole('link', { name: 'Next' }).getAttribute('href');
+		expect(_filtersFrom(new URL(next!, 'http://example.test').searchParams)).toEqual({
+			...filters,
+			offset: 50
+		});
+	});
+
+	it('recovers from a stale page offset without dropping filters', async () => {
+		const { findByRole, getByRole } = renderPage(
+			Promise.resolve({ items: [], total: 1, limit: 50, offset: 100 }),
+			{ ...noFilters, q: 'refund', offset: 100 }
+		);
+		expect(await findByRole('heading', { name: 'Page out of range' })).toBeTruthy();
+		expect(getByRole('link', { name: 'Go to the first page' }).getAttribute('href')).toBe(
+			'/conversations?q=refund'
+		);
+	});
+
+	it('normalizes unsupported URL controls before calling the API', () => {
+		expect(
+			_filtersFrom(
+				new URLSearchParams('sort=title&group=project&active_since=2026-02-30&offset=1x')
+			)
+		).toEqual(noFilters);
 	});
 
 	it('shows a recovery path when the API fails', async () => {

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime as dt
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from sqlalchemy import String, cast as sql_cast, func, select
 from sqlalchemy.orm import Session
@@ -19,6 +19,11 @@ SEARCHABLE_BLOCK_KINDS = frozenset({"text", "reasoning", "tool_call", "tool_resu
 MAX_MATCHES_PER_CONVERSATION = 3
 SNIPPET_RADIUS = 60
 PREVIEW_LENGTH = 160
+
+ConversationSort = Literal[
+    "activity_desc", "activity_asc", "messages_desc", "messages_asc"
+]
+ConversationGroup = Literal["none", "source"]
 
 
 class ConversationNotFound(LookupError):
@@ -363,16 +368,41 @@ def _activity_key(summary: ConversationSummary) -> tuple[bool, dt.datetime, str]
     return (known, summary.last_activity_at or summary.captured_at, summary.id)
 
 
+def _order_summaries(
+    summaries: list[ConversationSummary],
+    sort: ConversationSort,
+    group: ConversationGroup,
+) -> None:
+    # Default activity order also breaks ties for other sorts. Stable passes
+    # preserve it for missing dates and keep each source together across pages.
+    summaries.sort(key=_activity_key, reverse=True)
+    if sort == "activity_asc":
+        summaries.sort(
+            key=lambda item: (item.last_activity_at is None, item.last_activity_at)
+        )
+    elif sort in ("messages_desc", "messages_asc"):
+        summaries.sort(
+            key=lambda item: item.message_count, reverse=sort == "messages_desc"
+        )
+    if group == "source":
+        summaries.sort(
+            key=lambda item: (item.source.display_name.casefold(), item.source.id)
+        )
+
+
 def list_conversations(
     session: Session,
     *,
     query: str | None = None,
     source_id: str | None = None,
     source_kind: str | None = None,
+    active_since: dt.date | None = None,
+    sort: ConversationSort = "activity_desc",
+    group: ConversationGroup = "none",
     limit: int = 50,
     offset: int = 0,
 ) -> ConversationPage:
-    """List latest revisions, most recent activity first, optionally searched."""
+    """Filter and order all matching latest revisions before taking a page."""
     needle = query.strip().casefold() if query is not None else None
     if needle == "":
         needle = None
@@ -385,8 +415,13 @@ def list_conversations(
         summary = _summary(revision, source, needle=needle)
         if needle is not None and summary.match_count == 0:
             continue
+        if active_since is not None and (
+            summary.last_activity_at is None
+            or summary.last_activity_at.date() < active_since
+        ):
+            continue
         summaries.append(summary)
-    summaries.sort(key=_activity_key, reverse=True)
+    _order_summaries(summaries, sort, group)
     return ConversationPage(
         items=tuple(summaries[offset : offset + limit]),
         total=len(summaries),

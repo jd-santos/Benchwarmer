@@ -646,9 +646,15 @@ export async function cancelPlan(
 	);
 }
 
+export type ConversationSort = 'activity_desc' | 'activity_asc' | 'messages_desc' | 'messages_asc';
+export type ConversationGroup = 'none' | 'source';
+
 export interface ConversationQuery {
 	q?: string;
 	sourceId?: string;
+	activeSince?: string;
+	sort?: ConversationSort;
+	group?: ConversationGroup;
 	limit?: number;
 	offset?: number;
 }
@@ -660,6 +666,9 @@ export async function getConversations(
 	const params = new URLSearchParams();
 	if (query.q) params.set('q', query.q);
 	if (query.sourceId) params.set('source_id', query.sourceId);
+	if (query.activeSince) params.set('active_since', query.activeSince);
+	if (query.sort) params.set('sort', query.sort);
+	if (query.group) params.set('group', query.group);
 	if (query.limit !== undefined) params.set('limit', String(query.limit));
 	if (query.offset) params.set('offset', String(query.offset));
 	const search = params.toString();

@@ -13,7 +13,9 @@ from benchwarmer.db import create_engine, create_session_factory
 from benchwarmer.outline import ConversationOutline, PathSpec, build_outline
 from benchwarmer.services.conversation_library import (
     ConversationDetail,
+    ConversationGroup,
     ConversationNotFound,
+    ConversationSort,
     ConversationSummary,
     get_conversation,
     list_conversations,
@@ -249,6 +251,11 @@ def create_conversations_router(settings: BenchwarmerSettings) -> APIRouter:
         q: Annotated[str | None, Query(max_length=500)] = None,
         source_id: str | None = None,
         source_kind: str | None = None,
+        active_since: Annotated[
+            dt.date | None, Query(description="Inclusive last activity date in UTC")
+        ] = None,
+        sort: ConversationSort = "activity_desc",
+        group: ConversationGroup = "none",
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> ConversationsResponse:
@@ -261,6 +268,9 @@ def create_conversations_router(settings: BenchwarmerSettings) -> APIRouter:
                     query=q,
                     source_id=source_id,
                     source_kind=source_kind,
+                    active_since=active_since,
+                    sort=sort,
+                    group=group,
                     limit=limit,
                     offset=offset,
                 )

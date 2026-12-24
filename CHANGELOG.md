@@ -9,6 +9,9 @@ This project does not currently declare a Semantic Versioning policy.
 
 ### Added
 
+- Browse Conversations in a responsive table with shareable search, source and
+  activity-date filters, sorting, and source grouping. Ordering and grouping
+  apply before pagination, and search hits still open at the matching event.
 - Settle configuration in one `benchwarmer.toml` (`[paths]`, `[server]`,
   `[providers]`) read from the data root or `BENCHWARMER_CONFIG`, with every
   existing environment variable still honored and overriding the file. Add

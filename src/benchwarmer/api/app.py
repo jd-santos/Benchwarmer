@@ -151,10 +151,12 @@ def _serve_ui_file(ui_root: Path, requested_path: str) -> FileResponse:
     if not candidate.is_relative_to(ui_root):
         raise HTTPException(status_code=404, detail="UI asset not found")
     if candidate.is_file():
+        if candidate.suffix == ".html":
+            return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
         return FileResponse(candidate)
 
     top_level = requested_path.partition("/")[0]
     if Path(requested_path).suffix or (top_level and (ui_root / top_level).is_dir()):
         raise HTTPException(status_code=404, detail="UI asset not found")
 
-    return FileResponse(ui_root / "200.html")
+    return FileResponse(ui_root / "200.html", headers={"Cache-Control": "no-cache"})
