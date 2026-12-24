@@ -48,6 +48,28 @@ function fakeFetch(options: { anthropic?: unknown; anthropicStatus?: number; mod
 }
 
 describe('model catalog', () => {
+	it('omits excluded model namespaces from a gateway catalog and rejects explicit selection', async () => {
+		const { fetchImpl } = fakeFetch({
+			modelsDev: {
+				openrouter: {
+					models: {
+						'x-ai/grok-test': { id: 'x-ai/grok-test' },
+						'groq/test-model': { id: 'groq/test-model' },
+						'example/allowed-model': { id: 'example/allowed-model' }
+					}
+				}
+			}
+		});
+		const env = { OPENROUTER_API_KEY: 'synthetic' };
+		const catalog = await buildCatalog({ env, fetch: fetchImpl });
+		const ids = catalog.models.map((model) => model.id);
+		expect(ids).toContain('example/allowed-model');
+		expect(ids).not.toContain('x-ai/grok-test');
+		expect(ids).not.toContain('groq/test-model');
+		const models = createHarnessModels(env);
+		await expect(resolveModel(models, 'openrouter', 'x-ai/grok-test')).rejects.toThrow('not supported');
+		await expect(resolveModel(models, 'groq', 'test-model')).rejects.toThrow('not supported');
+	});
 	it('lists only providers with keys and merges the three sources newest first', async () => {
 		const { fetchImpl, calls } = fakeFetch({
 			anthropic: {
