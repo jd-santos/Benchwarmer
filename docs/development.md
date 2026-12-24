@@ -127,6 +127,53 @@ Stop Uvicorn before cleaning up. Inspect the printed path and remove only the
 specific temporary development root that you created. Do not apply cleanup
 commands to the default or private application data root.
 
+## Refresh a host-local file source
+
+`benchwarmer.refresh` uses the same importer as the Sources page. Run it on
+**the host that owns the library database and can read the source files**. It
+does not need a running web app, move files between Macs, or call a model. Pick
+one stable source ID per Pi installation or ChatGPT account and reuse it on
+every refresh.
+
+From the repository root, with the pinned runtime installed:
+
+```bash
+# Substitute the absolute data root used by your library.
+export BENCHWARMER_DATA_ROOT="/absolute/path/to/benchwarmer-data"
+export BENCHWARMER_IMPORT_ROOTS="$HOME/.pi/agent/sessions"
+uv run alembic upgrade head
+uv run python -m benchwarmer.refresh pi --source local-pi --register 'Local Pi'
+uv run python -m benchwarmer.refresh pi --source local-pi
+```
+
+Pi defaults to `~/.pi/agent/sessions`. Use `--path` if your history lives
+elsewhere, and add that directory to `BENCHWARMER_IMPORT_ROOTS` first. An
+unchanged repeat prints `unchanged` and writes no new revisions or snapshots.
+If a session is being written when the importer reads it, retry once it has
+settled. Refresh counts describe the import, not the size of the whole library.
+A Pi refresh is limited to 10,000 session files, 64 MiB per file, and 256 MiB
+of input in total. If a history directory exceeds a limit, use `--path` with a
+smaller existing subdirectory or one session file. The command does not resume
+an oversized directory automatically.
+
+Pi adapter version 2 reprocesses unchanged files on their first refresh with
+that version. It can add a normalized revision without creating another native
+snapshot. To backfill titles and summaries from an oversized history, refresh
+smaller subdirectories or individual files with the same source ID. Repeating
+the same version 2 refresh does not add revisions or snapshots.
+
+For ChatGPT, put the account export ZIP in a private directory outside the
+checkout. Add that directory to the import roots before running the command:
+
+```bash
+export BENCHWARMER_IMPORT_ROOTS="$HOME/.pi/agent/sessions:$HOME/benchwarmer-inbox"
+uv run python -m benchwarmer.refresh chatgpt --source my-chatgpt \
+  --register 'ChatGPT' --path "$HOME/benchwarmer-inbox/export.zip"
+```
+
+On subsequent imports, omit `--register` and pass the new export path with the
+same source ID.
+
 ## Use Vite for frontend iteration
 
 For component work, run the API and Vite in separate terminals. Vite proxies

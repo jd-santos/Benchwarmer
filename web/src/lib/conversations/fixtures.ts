@@ -12,6 +12,8 @@ export const summary: ConversationSummary = {
 	last_activity_at: '2026-03-01T11:18:00Z',
 	event_count: 3,
 	message_count: 3,
+	observed_user_turn_count: 1,
+	topic_suggestions: null,
 	branch_count: 2,
 	relationship_counts: {},
 	coverage: { messages: 'available', usage: 'unknown' },

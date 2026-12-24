@@ -183,6 +183,26 @@ links come from the original normalized fields, not from the index. Filtering,
 sorting, and grouping apply before pagination. The index is local to the private
 library and does not trigger model work.
 
+`GET /api/v1/conversations` reports `observed_user_turn_count` for the latest
+revision. It counts captured user message events once across the tree, not
+assistant replies or tool activity. Read it alongside `coverage.messages`; a
+partial capture can undercount. It is not a measure of human participation.
+
+Pass `include_topics=true` to get optional topic suggestions on the returned
+page. Each suggestion includes a stable topic ID, rules version, matched alias,
+and a title or user-text evidence reference. An empty list means no rule
+matched; `null` means suggestions were not requested. The alias catalog in
+`src/benchwarmer/topics.py` can grow without a database migration. Suggestions
+are computed locally, never persisted by the read, and do not confirm areas,
+work types, or project memberships.
+
+Pi imports the latest recorded session name as an imported title. If the name
+is absent or cleared, the conversation table retains its opening-text fallback.
+The detail API preserves Pi summaries in `event.extensions.pi_summary` on
+their original events. `first_kept_native_id` identifies the start of retained
+context after compaction; `from_native_id` identifies the branch leaf that a
+branch summary describes. Neither summary represents the whole conversation.
+
 Provide a documented, versioned local query/read interface and private dataset
 export for scripts and notebooks, so ad hoc evaluation projects do not depend on
 UI automation or internal SQLite tables. This is separate from deliberately

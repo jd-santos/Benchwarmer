@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -171,9 +172,13 @@ def _parse_conversation(raw: object) -> FileConversation:
 
 def read_chatgpt_export(path: Path) -> tuple[FileConversation, ...]:
     """Parse supported conversation JSON from a user-requested account export."""
+    return _parse_conversation_files(_conversation_files(path))
+
+
+def _parse_conversation_files(payloads: list[bytes]) -> tuple[FileConversation, ...]:
     conversations: list[FileConversation] = []
     seen: set[str] = set()
-    for payload in _conversation_files(path):
+    for payload in payloads:
         try:
             items = json.loads(payload)
         except (UnicodeDecodeError, ValueError) as error:
@@ -198,10 +203,16 @@ def import_chatgpt_export(
     source_id: str,
     path: Path,
     batch_id: str,
-    idempotency_key: str,
+    idempotency_key: str | None = None,
 ) -> FileImportResult:
     """Import an explicit ChatGPT export; no macOS cache or account API access."""
-    items = read_chatgpt_export(path)
+    payloads = _conversation_files(path)
+    if idempotency_key is None:
+        digest = hashlib.sha256(f"chatgpt-host:{ADAPTER_VERSION}\0".encode())
+        for payload in payloads:
+            digest.update(hashlib.sha256(payload).digest())
+        idempotency_key = f"chatgpt-host:{digest.hexdigest()}"
+    items = _parse_conversation_files(payloads)
     return import_file_conversations(
         settings,
         session,

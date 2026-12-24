@@ -43,6 +43,16 @@ class SearchHitResponse(_Strict):
     snippet: str
 
 
+class TopicSuggestionResponse(_Strict):
+    topic_id: str
+    label: str
+    rules_version: int
+    matched_alias: str
+    field: Literal["title", "user_text"]
+    event_id: str | None
+    block_id: str | None
+
+
 class ConversationSummaryResponse(_Strict):
     """List-level facts about one conversation's selected revision."""
 
@@ -57,11 +67,13 @@ class ConversationSummaryResponse(_Strict):
     last_activity_at: dt.datetime | None
     event_count: int
     message_count: int
+    observed_user_turn_count: int
     branch_count: int
     relationship_counts: dict[str, int]
     coverage: dict[str, CoverageState]
     match_count: int
     matches: list[SearchHitResponse]
+    topic_suggestions: list[TopicSuggestionResponse] | None = None
 
 
 class ConversationsResponse(_Strict):
@@ -182,6 +194,15 @@ def _summary_response(summary: ConversationSummary) -> ConversationSummaryRespon
         last_activity_at=summary.last_activity_at,
         event_count=summary.event_count,
         message_count=summary.message_count,
+        observed_user_turn_count=summary.observed_user_turn_count,
+        topic_suggestions=(
+            [
+                TopicSuggestionResponse.model_validate(item, from_attributes=True)
+                for item in summary.topic_suggestions
+            ]
+            if summary.topic_suggestions is not None
+            else None
+        ),
         branch_count=summary.branch_count,
         relationship_counts=summary.relationship_counts,
         coverage=summary.coverage,  # type: ignore[arg-type]
@@ -256,6 +277,7 @@ def create_conversations_router(settings: BenchwarmerSettings) -> APIRouter:
         ] = None,
         sort: ConversationSort = "activity_desc",
         group: ConversationGroup = "none",
+        include_topics: bool = False,
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> ConversationsResponse:
@@ -271,6 +293,7 @@ def create_conversations_router(settings: BenchwarmerSettings) -> APIRouter:
                     active_since=active_since,
                     sort=sort,
                     group=group,
+                    include_topics=include_topics,
                     limit=limit,
                     offset=offset,
                 )

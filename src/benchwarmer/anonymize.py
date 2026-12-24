@@ -28,7 +28,7 @@ from benchwarmer.adapters.file_conversations import FileConversation
 
 ANONYMIZE_SCHEMA_VERSION = 1
 ANONYMIZE_PRODUCER = "benchwarmer.anonymize"
-ANONYMIZE_PRODUCER_VERSION = "1"
+ANONYMIZE_PRODUCER_VERSION = "2"
 MAX_TERMS = 200
 
 ScrubCategory = Literal[
@@ -166,9 +166,9 @@ class FixtureCheck(_Strict):
 _NOTES = [
     "Placeholders are stable within one conversation: the same original value "
     "maps to the same placeholder in the title and every block.",
-    "Only block text and the title are rewritten. Extensions, relationships, "
-    "usage, and timestamps pass through unchanged; the leak check still scans "
-    "them.",
+    "Block text, the title, and captured Pi summary text are rewritten. Other "
+    "extensions, relationships, usage, and timestamps pass through unchanged; "
+    "the leak check still scans them.",
     "Windows drive paths and hostnames outside the known suffix list are not "
     "detected; name them as terms.",
     "Spans are located in the original text by code-point offsets and never "
@@ -360,7 +360,7 @@ class Scrubber:
         return "".join(pieces)
 
     def scrub_event(self, event: dict[str, Any]) -> dict[str, Any]:
-        """Copy one event, rewriting only captured block text."""
+        """Copy one event, rewriting captured blocks and Pi summary text."""
         content = []
         for block in event["content"]:
             text = block["text"]
@@ -372,7 +372,21 @@ class Scrubber:
                     ),
                 )
             content.append(block)
-        return dict(event, content=content)
+        extensions = event["extensions"]
+        summary = extensions.get("pi_summary")
+        if (
+            extensions.get("pi_entry_type") in ("compaction", "branch_summary")
+            and isinstance(summary, dict)
+            and isinstance(text := summary.get("text"), str)
+        ):
+            extensions = dict(
+                extensions,
+                pi_summary=dict(
+                    summary,
+                    text=self.scrub_text(text, event_id=event["id"], block_id=None),
+                ),
+            )
+        return dict(event, content=content, extensions=extensions)
 
 
 def fixture_event(event: dict[str, Any]) -> FixtureEvent:
