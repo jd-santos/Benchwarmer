@@ -31,6 +31,11 @@ using a non-default `BENCHWARMER_RUNTIME_ROOT`. See the root
 [README](../README.md) and [runtime recovery guide](runtime-recovery.md) before
 handling an interrupted or invalid runtime build.
 
+Apply migration `0010` with `uv run alembic upgrade head` using the FTS5-enabled
+runtime and the intended data root. It backfills the search index using a Python
+function registered on Benchwarmer's SQLite connection, so `--sql` cannot be
+used to upgrade through this revision.
+
 ## Run the synthetic demo
 
 The quick-start script builds the frontend, creates a private temporary data

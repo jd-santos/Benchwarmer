@@ -9,6 +9,9 @@ This project does not currently declare a Semantic Versioning policy.
 
 ### Added
 
+- Index conversation keyword searches with SQLite FTS5 while preserving literal
+  matches, counts, and event links. Migration `0010` backfills existing data
+  and requires the FTS5-enabled runtime.
 - Browse Conversations in a responsive table with shareable search, source and
   activity-date filters, sorting, and source grouping. Ordering and grouping
   apply before pagination, and search hits still open at the matching event.
