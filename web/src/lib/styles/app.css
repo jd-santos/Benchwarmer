@@ -325,12 +325,7 @@ mark {
 	background: #fbe7a1;
 }
 
-/* Conversation list */
-.conversations-page {
-	max-width: 64rem;
-}
-
-.conversations-page__header h1,
+/* Conversations table */
 .conversations-page__header h1 {
 	font-size: clamp(1.75rem, 4vw, 2.25rem);
 }
@@ -345,11 +340,14 @@ mark {
 
 .conversation-search__field {
 	display: grid;
+	min-inline-size: 0;
+	max-inline-size: min(14rem, 100%);
 	gap: 0.25rem;
 }
 
-.conversation-search__field:first-child {
-	flex: 1 1 18rem;
+.conversation-search__query {
+	max-inline-size: none;
+	flex: 1 1 14rem;
 }
 
 .conversation-search label {
@@ -382,16 +380,63 @@ mark {
 	font-weight: 700;
 }
 
-.conversation-list {
-	margin: 0;
-	padding: 0;
-	border-top: 1px solid #cbd3dc;
-	list-style: none;
+.conversation-table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+	text-align: start;
 }
 
-.conversation-row {
-	padding-block: 0.9rem;
-	border-bottom: 1px solid #e0e5ea;
+.conversation-table th,
+.conversation-table td {
+	padding: 0.65rem 0.5rem;
+	border-bottom: 1px solid #d9dee5;
+	vertical-align: top;
+}
+
+.conversation-table th {
+	color: #3f4d5b;
+	font-size: 0.875rem;
+	text-align: start;
+}
+
+.conversation-table th[scope='rowgroup'] {
+	background: #eaf0f5;
+	color: #17324d;
+}
+
+.conversation-table th:nth-child(2),
+.conversation-table th:nth-child(3) {
+	inline-size: 21%;
+}
+
+.conversation-table .conversation-table__number {
+	inline-size: 7rem;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.conversation-table td:not(:first-child) {
+	color: #3f4d5b;
+	font-size: 0.9rem;
+}
+
+.conversation-table .conversation-table__compact {
+	display: none;
+}
+
+@media (max-width: 42rem) {
+	.conversation-table .conversation-table__wide {
+		display: none;
+	}
+
+	.conversation-table .conversation-table__compact {
+		display: flex;
+	}
+
+	.conversation-table th:nth-child(3) {
+		inline-size: 33%;
+	}
 }
 
 .conversation-row__title {
@@ -410,7 +455,7 @@ mark {
 	column-gap: 0.4rem;
 }
 
-.conversation-row__meta span:not(:last-child)::after,
+.conversation-row__meta > span:not(:last-child)::after,
 .transcript__meta span:not(:last-child)::after {
 	margin-inline-start: 0.4rem;
 	content: '·';
@@ -444,12 +489,7 @@ mark {
 }
 
 .search-hits a {
-	color: #20242b;
-	text-decoration: none;
-}
-
-.search-hits a:hover {
-	text-decoration: underline;
+	color: #174c82;
 }
 
 .search-hits__field {
@@ -469,6 +509,9 @@ mark {
 }
 
 .pagination a {
+	display: inline-flex;
+	min-block-size: 2.75rem;
+	align-items: center;
 	font-weight: 700;
 }
 

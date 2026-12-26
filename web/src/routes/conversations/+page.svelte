@@ -29,17 +29,35 @@
 	function pageHref(offset: number): ResolvedPathname {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built per call, never stored
 		const params = new URLSearchParams();
-		if (data.filters.q) params.set('q', data.filters.q);
-		if (data.filters.sourceId) params.set('source', data.filters.sourceId);
+		const { q, sourceId, activeSince, sort, group } = data.filters;
+		if (q) params.set('q', q);
+		if (sourceId) params.set('source', sourceId);
+		if (activeSince) params.set('active_since', activeSince);
+		if (sort !== 'activity_desc') params.set('sort', sort);
+		if (group !== 'none') params.set('group', group);
 		if (offset > 0) params.set('offset', String(offset));
 		const search = params.toString();
 		return `${listHref}${search ? `?${search}` : ''}` as ResolvedPathname;
 	}
 
-	function activity(summary: ConversationSummary): string {
-		return summary.last_activity_at === null
-			? 'Activity time not captured'
-			: formatTimestamp(summary.last_activity_at);
+	function rowGroups(items: ConversationSummary[]) {
+		if (data.filters.group === 'none') return [{ id: '', label: '', items }];
+		// The API orders the full result by source before paginating. This only
+		// renders the visible portion of those groups, without reordering rows.
+		const groups: { id: string; label: string; items: ConversationSummary[] }[] = [];
+		for (const item of items) {
+			const last = groups[groups.length - 1];
+			if (last?.id === item.source.id) last.items.push(item);
+			else groups.push({ id: item.source.id, label: item.source.display_name, items: [item] });
+		}
+		return groups;
+	}
+
+	function sortDirection(column: 'activity' | 'messages'): 'ascending' | 'descending' | undefined {
+		if (data.filters.group !== 'none' || !data.filters.sort.startsWith(`${column}_`)) {
+			return undefined;
+		}
+		return data.filters.sort.endsWith('_asc') ? 'ascending' : 'descending';
 	}
 
 	function hitLabel(hit: SearchHit): string {
@@ -54,46 +72,131 @@
 	}
 </script>
 
+{#snippet conversationCell(summary: ConversationSummary)}
+	{@const gaps = captureGaps(summary.coverage)}
+	<a class="conversation-row__title" href={conversationHref(summary)}>
+		{conversationLabel(summary)}
+	</a>
+	<p class="conversation-row__meta conversation-table__compact">
+		<span><span class="visually-hidden">Source: </span>{summary.source.display_name}</span>
+		<span>{plural(summary.message_count, 'message')}</span>
+	</p>
+	{#if summary.branch_count > 1 || summary.relationship_counts.continuation || hasMessageGap(summary.coverage)}
+		<p class="conversation-row__meta">
+			{#if summary.branch_count > 1}
+				<span>{plural(summary.branch_count, 'branch', 'branches')}</span>
+			{/if}
+			{#if summary.relationship_counts.continuation}
+				<span>Continues another session</span>
+			{/if}
+			{#if hasMessageGap(summary.coverage)}
+				<span class="capture-flag">Messages {summary.coverage.messages}</span>
+			{/if}
+		</p>
+	{/if}
+	{#if gaps.length > 0 && !hasMessageGap(summary.coverage)}
+		<p class="conversation-row__capture">
+			Capture: {gaps.map((gap) => `${gap.label} ${gap.state}`).join(', ')}
+		</p>
+	{/if}
+	{#if summary.matches.length > 0}
+		<ul class="search-hits" aria-label="Matches in {conversationLabel(summary)}">
+			{#each summary.matches as hit, index (index)}
+				<li>
+					<span class="search-hits__field">{hitLabel(hit)}</span>
+					<a href={conversationHref(summary, hit)}>
+						{#each highlightParts(hit.snippet, data.filters.q) as part, partIndex (partIndex)}
+							{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}
+						{/each}
+					</a>
+				</li>
+			{/each}
+		</ul>
+		{#if summary.match_count > summary.matches.length}
+			<p class="search-hits__more">
+				{plural(summary.match_count - summary.matches.length, 'more match', 'more matches')}
+				in this conversation
+			</p>
+		{/if}
+	{/if}
+{/snippet}
+
 <svelte:head>
 	<title>Conversations · Benchwarmer</title>
 	<meta name="description" content="Browse and search imported conversations." />
 </svelte:head>
 
-<div class="conversations-page">
+<!-- Load private transcripts and search results on navigation, not on hover. -->
+<div class="conversations-page" data-sveltekit-preload-data="off">
 	<header class="conversations-page__header">
 		<h1>Conversations</h1>
 	</header>
 
-	<form class="conversation-search" method="GET" action={listHref} role="search">
-		<div class="conversation-search__field">
-			<label for="conversation-query">Search text</label>
-			<input
-				id="conversation-query"
-				name="q"
-				type="search"
-				value={data.filters.q}
-				autocomplete="off"
-				maxlength="500"
-			/>
-		</div>
-		{#await data.sources then sources}
-			{#if sources !== null && sources.items.length > 1}
-				<div class="conversation-search__field">
-					<label for="conversation-source">Source</label>
-					<select id="conversation-source" name="source" value={data.filters.sourceId}>
-						<option value="">All sources</option>
-						{#each sources.items as source (source.id)}
-							<option value={source.id}>{source.display_name}</option>
-						{/each}
-					</select>
-				</div>
+	{#key data.filters}
+		<form class="conversation-search" method="GET" action={listHref} role="search">
+			<div class="conversation-search__field conversation-search__query">
+				<label for="conversation-query">Search text</label>
+				<input
+					id="conversation-query"
+					name="q"
+					type="search"
+					value={data.filters.q}
+					autocomplete="off"
+					maxlength="500"
+				/>
+			</div>
+			{#await data.sources}
+				{#if data.filters.sourceId}
+					<input type="hidden" name="source" value={data.filters.sourceId} />
+				{/if}
+			{:then sources}
+				{#if sources?.items.length || data.filters.sourceId}
+					<div class="conversation-search__field">
+						<label for="conversation-source">Source</label>
+						<select id="conversation-source" name="source" value={data.filters.sourceId}>
+							<option value="">All sources</option>
+							{#if data.filters.sourceId && !sources?.items.some((source) => source.id === data.filters.sourceId)}
+								<option value={data.filters.sourceId}>Selected source (not listed)</option>
+							{/if}
+							{#each sources?.items ?? [] as source (source.id)}
+								<option value={source.id}>{source.display_name}</option>
+							{/each}
+						</select>
+					</div>
+				{/if}
+			{/await}
+			<div class="conversation-search__field">
+				<label for="conversation-since">Active since (UTC)</label>
+				<input
+					id="conversation-since"
+					name="active_since"
+					type="date"
+					value={data.filters.activeSince}
+					max="9999-12-31"
+				/>
+			</div>
+			<div class="conversation-search__field">
+				<label for="conversation-sort">Sort by</label>
+				<select id="conversation-sort" name="sort" value={data.filters.sort}>
+					<option value="activity_desc">Newest activity</option>
+					<option value="activity_asc">Oldest activity</option>
+					<option value="messages_desc">Most messages</option>
+					<option value="messages_asc">Fewest messages</option>
+				</select>
+			</div>
+			<div class="conversation-search__field">
+				<label for="conversation-group">Group by</label>
+				<select id="conversation-group" name="group" value={data.filters.group}>
+					<option value="none">No grouping</option>
+					<option value="source">Source</option>
+				</select>
+			</div>
+			<button class="button button--primary" type="submit">Apply</button>
+			{#if data.filters.q || data.filters.sourceId || data.filters.activeSince || data.filters.sort !== 'activity_desc' || data.filters.group !== 'none'}
+				<a class="text-link" href={listHref}>Reset</a>
 			{/if}
-		{/await}
-		<button class="button button--primary" type="submit">Search</button>
-		{#if data.filters.q || data.filters.sourceId}
-			<a class="text-link" href={listHref}>Clear</a>
-		{/if}
-	</form>
+		</form>
+	{/key}
 
 	{#await data.conversations}
 		<section class="status-panel status-panel--loading" aria-live="polite" aria-busy="true">
@@ -101,19 +204,21 @@
 			<p>Reading the library…</p>
 		</section>
 	{:then page}
-		{@const filtered = data.filters.q !== '' || data.filters.sourceId !== ''}
+		{@const filtered = data.filters.q || data.filters.sourceId || data.filters.activeSince}
 		{#if page.total === 0}
 			<section class="status-panel" aria-labelledby="no-conversations-heading">
 				{#if filtered}
 					<h2 id="no-conversations-heading">No matching conversations</h2>
-					<p>
-						{#if data.filters.q}Nothing in the library contains “{data.filters.q}”.{:else}This
-							source has no imported conversations.{/if}
-					</p>
+					<p>Try changing the search text or filters.</p>
 				{:else}
 					<h2 id="no-conversations-heading">No conversations imported</h2>
 					<p>Import a source to start browsing.</p>
 				{/if}
+			</section>
+		{:else if page.items.length === 0}
+			<section class="status-panel" aria-labelledby="unavailable-page-heading">
+				<h2 id="unavailable-page-heading">Page out of range</h2>
+				<p><a href={pageHref(0)}>Go to the first page</a></p>
 			</section>
 		{:else}
 			<p class="result-count" aria-live="polite">
@@ -125,63 +230,52 @@
 				{/if}
 			</p>
 
-			<ol class="conversation-list">
-				{#each page.items as summary (summary.id)}
-					{@const gaps = captureGaps(summary.coverage)}
-					<li class="conversation-row">
-						<a class="conversation-row__title" href={conversationHref(summary)}>
-							{conversationLabel(summary)}
-						</a>
-						<p class="conversation-row__meta">
-							<span>{summary.source.display_name}</span>
-							<span>{activity(summary)}</span>
-							<span>{plural(summary.message_count, 'message')}</span>
-							{#if summary.branch_count > 1}
-								<span>{plural(summary.branch_count, 'branch', 'branches')}</span>
-							{/if}
-							{#if summary.relationship_counts.continuation}
-								<span>Continues another session</span>
-							{/if}
-							{#if hasMessageGap(summary.coverage)}
-								<span class="capture-flag">
-									Messages {summary.coverage.messages}
-								</span>
-							{/if}
-						</p>
-						{#if gaps.length > 0 && !hasMessageGap(summary.coverage)}
-							<p class="conversation-row__capture">
-								Capture: {gaps.map((gap) => `${gap.label} ${gap.state}`).join(', ')}
-							</p>
+			<table class="conversation-table">
+				<caption class="visually-hidden">
+					{data.filters.group === 'source' ? 'Conversations grouped by source' : 'Conversations'}
+				</caption>
+				<thead>
+					<tr>
+						<th scope="col">Conversation</th>
+						<th scope="col" class="conversation-table__wide">Source</th>
+						<th scope="col" aria-sort={sortDirection('activity')}>Last activity</th>
+						<th
+							scope="col"
+							class="conversation-table__wide conversation-table__number"
+							aria-sort={sortDirection('messages')}>Messages</th
+						>
+					</tr>
+				</thead>
+				{#each rowGroups(page.items) as group (group.id)}
+					<tbody>
+						{#if data.filters.group === 'source'}
+							<tr><th scope="rowgroup" colspan="4">{group.label}</th></tr>
 						{/if}
-						{#if summary.matches.length > 0}
-							<ul class="search-hits" aria-label="Matches in {conversationLabel(summary)}">
-								{#each summary.matches as hit, index (index)}
-									<li>
-										<span class="search-hits__field">{hitLabel(hit)}</span>
-										<a href={conversationHref(summary, hit)}>
-											{#each highlightParts(hit.snippet, data.filters.q) as part, partIndex (partIndex)}
-												{#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}
-											{/each}
-										</a>
-									</li>
-								{/each}
-							</ul>
-							{#if summary.match_count > summary.matches.length}
-								<p class="search-hits__more">
-									{plural(
-										summary.match_count - summary.matches.length,
-										'more match',
-										'more matches'
-									)}
-									in this conversation
-								</p>
-							{/if}
-						{/if}
-					</li>
+						{#each group.items as summary (summary.id)}
+							<tr>
+								<td>
+									{@render conversationCell(summary)}
+								</td>
+								<td class="conversation-table__wide">{summary.source.display_name}</td>
+								<td>
+									{#if summary.last_activity_at}
+										<time datetime={summary.last_activity_at}
+											>{formatTimestamp(summary.last_activity_at)}</time
+										>
+									{:else}
+										Not captured
+									{/if}
+								</td>
+								<td class="conversation-table__wide conversation-table__number"
+									>{summary.message_count}</td
+								>
+							</tr>
+						{/each}
+					</tbody>
 				{/each}
-			</ol>
+			</table>
 
-			{#if page.total > page.limit}
+			{#if page.offset > 0 || page.total > page.limit}
 				<nav class="pagination" aria-label="Conversation pages">
 					{#if page.offset > 0}
 						<a href={pageHref(Math.max(0, page.offset - page.limit))}>Previous</a>

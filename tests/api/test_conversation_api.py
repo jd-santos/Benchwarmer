@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 
+import pytest
 from fastapi.testclient import TestClient
 
 from benchwarmer.adapters.file_conversations import (
@@ -277,6 +278,66 @@ def test_list_filters_by_source_and_paginates(tmp_path: Path) -> None:
     assert [item["native_id"] for item in page.json()["items"]] == ["h-child"]
     assert [item["native_id"] for item in pi.json()["items"]] == ["refund-session"]
     assert client.get("/api/v1/conversations", params={"limit": 0}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("sort", "group", "expected"),
+    [
+        ("activity_asc", "none", ["h-child", "refund-session", "h-parent"]),
+        ("messages_asc", "none", ["h-child", "h-parent", "refund-session"]),
+        ("messages_desc", "source", ["h-parent", "h-child", "refund-session"]),
+    ],
+)
+def test_order_and_group_apply_before_pagination(
+    tmp_path: Path, sort: str, group: str, expected: list[str]
+) -> None:
+    client = TestClient(create_app(_library(tmp_path)))
+
+    seen = []
+    for offset in range(len(expected)):
+        response = client.get(
+            "/api/v1/conversations",
+            params={"sort": sort, "group": group, "limit": 1, "offset": offset},
+        )
+        assert response.status_code == 200
+        page = response.json()
+        assert page["total"] == len(expected)
+        seen.append(page["items"][0]["native_id"])
+    assert seen == expected
+
+
+def test_activity_filter_combines_with_source_and_anchored_search(
+    tmp_path: Path,
+) -> None:
+    client = TestClient(create_app(_library(tmp_path)))
+    response = client.get(
+        "/api/v1/conversations",
+        params={
+            "active_since": "2026-01-05",
+            "q": "migration",
+            "source_id": "src-hermes",
+            "sort": "activity_asc",
+            "group": "source",
+        },
+    )
+
+    assert response.status_code == 200
+    matches = response.json()
+    assert matches["total"] == 1  # The other migration match has no activity time.
+    child = matches["items"][0]
+    assert child["native_id"] == "h-child"
+    assert child["matches"][0]["event_id"] == f"{child['id']}:event:c1"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"group": "title"}, {"sort": "title"}, {"active_since": "2026-02-30"}],
+)
+def test_list_rejects_invalid_table_options(
+    tmp_path: Path, params: dict[str, str]
+) -> None:
+    client = TestClient(create_app(_migrated_settings(tmp_path)))
+    assert client.get("/api/v1/conversations", params=params).status_code == 422
 
 
 def test_search_returns_anchored_case_insensitive_matches(tmp_path: Path) -> None:

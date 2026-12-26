@@ -2,18 +2,20 @@ import { access } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, startFoundation, test } from './support/foundation';
 
-const coverageLabels = [
-	'Sessions',
-	'Token usage',
-	'Request IDs',
-	'Actual charges',
-	'List-price estimates',
-	'Subscription expense',
-	'Quota',
-	'Credits',
-	'Prompts',
-	'Classifications'
-] as const;
+test.use({ timezoneId: 'UTC' });
+
+const hermesCoverage = {
+	Sessions: 'Available',
+	'Token usage': 'Partial',
+	'Request IDs': 'Unavailable',
+	'Actual charges': 'Unknown',
+	'List-price estimates': 'Unavailable',
+	'Subscription expense': 'Unknown',
+	Quota: 'Unknown',
+	Credits: 'Unknown',
+	Prompts: 'Partial',
+	Classifications: 'Unknown'
+} as const;
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 	const width = await page.evaluate(() => ({
@@ -25,17 +27,21 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 
 async function expectFixtureSources(page: Page): Promise<void> {
 	await expect(page.getByText('3 sources configured')).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Synthetic Codex profile' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Synthetic Hermes profile' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Synthetic Pi profile' })).toBeVisible();
-
-	const hermes = page.getByRole('article', { name: 'Synthetic Hermes profile' });
-	await expect(hermes.getByText('Sep 16, 2026, 11:55 AM UTC')).toBeVisible();
-	for (const label of coverageLabels) await expect(hermes.getByText(label)).toBeVisible();
-	await expect(hermes.getByText('Available', { exact: true })).toBeVisible();
-	await expect(hermes.getByText('Partial', { exact: true })).toHaveCount(2);
-	await expect(hermes.getByText('Unavailable', { exact: true })).toHaveCount(2);
-	await expect(hermes.getByText('Unknown', { exact: true })).toHaveCount(5);
+	const table = page.getByRole('table');
+	await expect(table.getByRole('columnheader', { name: /Synthetic Codex profile/ })).toBeVisible();
+	await expect(table.getByRole('columnheader', { name: /Synthetic Pi profile/ })).toBeVisible();
+	const hermes = table.getByRole('columnheader', { name: /Synthetic Hermes profile/ });
+	const column = await hermes.evaluate((header: HTMLTableCellElement) => header.cellIndex - 1);
+	const hermesCell = (label: string) =>
+		table
+			.getByRole('row')
+			.filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
+			.getByRole('cell')
+			.nth(column);
+	await expect(hermesCell('Last import')).toContainText('Sep 16, 2026, 11:55 AM UTC');
+	for (const [label, state] of Object.entries(hermesCoverage)) {
+		await expect(hermesCell(label)).toContainText(state);
+	}
 }
 
 test('completes the fixture-backed desktop flow', async ({ foundation, page }) => {
@@ -44,17 +50,20 @@ test('completes the fixture-backed desktop flow', async ({ foundation, page }) =
 
 	const health = await page.request.get(`${foundation.apiUrl}/api/v1/health`);
 	expect(health.ok()).toBe(true);
-	expect(await health.json()).toMatchObject({ status: 'ok', alembic_revision: '0002' });
+	const healthStatus = await health.json();
+	expect(healthStatus).toMatchObject({ status: 'ok', data_root_writable: true });
+	expect(healthStatus.alembic_revision).toMatch(/\S+/);
 
 	await page.goto(foundation.webUrl);
-	await expect(page.getByRole('heading', { name: 'System overview' })).toBeVisible();
-	await expect(page.getByText('Operational')).toBeVisible();
-	await expect(page.getByText('Revision 0002')).toBeVisible();
-	await expect(page.getByText('3 configured', { exact: true })).toBeVisible();
-	await expect(page.getByText('1 of 3 imported successfully')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+	await expect(page.getByText('API online', { exact: true })).toBeVisible();
+	await expect(page.getByText(`Database revision ${healthStatus.alembic_revision}`)).toBeVisible();
+	const sources = page.getByRole('region', { name: 'Sources' });
+	await expect(sources.getByRole('rowheader')).toHaveCount(3);
+	await expect(sources.getByRole('cell', { name: 'Never imported' })).toHaveCount(2);
 	await expectNoHorizontalOverflow(page);
 
-	await page.getByRole('link', { name: 'Review sources' }).click();
+	await sources.getByRole('link', { name: 'Coverage details' }).click();
 	await expect(page).toHaveURL(`${foundation.webUrl}/sources`);
 	await expect(page.getByRole('heading', { name: 'Sources', exact: true })).toBeVisible();
 	await expectFixtureSources(page);
@@ -67,8 +76,8 @@ test('completes the fixture-backed flow at 375px using only the keyboard', async
 }) => {
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.goto(foundation.webUrl);
-	await expect(page.getByRole('heading', { name: 'System overview' })).toBeVisible();
-	await expect(page.getByText('3 configured', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Sources' }).getByRole('rowheader')).toHaveCount(3);
 	await expectNoHorizontalOverflow(page);
 
 	await page.keyboard.press('Tab');
@@ -81,10 +90,11 @@ test('completes the fixture-backed flow at 375px using only the keyboard', async
 	await expect(menu).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(menu).toHaveAttribute('aria-expanded', 'true');
-	await page.keyboard.press('Tab');
-	await expect(page.getByRole('link', { name: 'Overview' })).toBeFocused();
-	await page.keyboard.press('Tab');
-	await expect(page.getByRole('link', { name: 'Sources', exact: true })).toBeFocused();
+	const navigation = page.getByRole('navigation', { name: 'Primary' });
+	for (const name of ['Overview', 'Conversations', 'Bundles', 'Tasks', 'Runs', 'Sources']) {
+		await page.keyboard.press('Tab');
+		await expect(navigation.getByRole('link', { name, exact: true })).toBeFocused();
+	}
 	await page.keyboard.press('Enter');
 
 	await expect(page).toHaveURL(`${foundation.webUrl}/sources`);
@@ -100,9 +110,9 @@ test('shows an actionable state when API requests fail', async ({ foundation, pa
 
 	await page.goto(foundation.webUrl);
 	const alert = page.getByRole('alert');
-	await expect(alert).toContainText('Status unavailable');
+	await expect(alert.getByRole('heading', { name: 'API unavailable' })).toBeVisible();
 	await expect(alert).toContainText('Check that it is running and reload this page.');
-	await expect(page.getByText('Operational')).toHaveCount(0);
+	await expect(page.getByText('API online', { exact: true })).toHaveCount(0);
 });
 
 test('removes its temporary data root during teardown', async () => {
@@ -131,6 +141,6 @@ test('retains durable fixture state across a FastAPI restart', async ({ foundati
 	expect(await afterSources.json()).toEqual(await beforeSources.json());
 
 	await page.goto(foundation.webUrl);
-	await expect(page.getByRole('heading', { name: 'System overview' })).toBeVisible();
-	await expect(page.getByText('3 configured', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Sources' }).getByRole('rowheader')).toHaveCount(3);
 });

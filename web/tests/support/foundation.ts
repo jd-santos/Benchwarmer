@@ -8,7 +8,7 @@ import path from 'node:path';
 const webRoot = path.resolve(import.meta.dirname, '../..');
 const repositoryRoot = path.resolve(webRoot, '..');
 const fixturePath = path.join(repositoryRoot, 'tests/fixtures/sources.json');
-const builtUiRoot = path.join(webRoot, 'build');
+const conversationFixturePath = path.join(repositoryRoot, 'tests/fixtures/demo-conversations.json');
 
 interface ManagedProcess {
 	child: ChildProcess;
@@ -128,12 +128,13 @@ async function stopProcess(managed: ManagedProcess): Promise<void> {
 	}
 }
 
-export async function startFoundation(): Promise<Foundation> {
+export async function startFoundation({ conversations = false } = {}): Promise<Foundation> {
 	const dataRoot = await mkdtemp(path.join(tmpdir(), 'benchwarmer-playwright-'));
 	let api: ManagedProcess | undefined;
 	let stopped = false;
 	const apiPort = await allocatePort();
 	const apiUrl = `http://127.0.0.1:${apiPort}`;
+	const builtUiRoot = path.join(dataRoot, 'ui');
 	const apiEnvironment = {
 		...process.env,
 		BENCHWARMER_DATA_ROOT: dataRoot,
@@ -167,7 +168,10 @@ export async function startFoundation(): Promise<Foundation> {
 	};
 
 	try {
-		run('npm', ['run', 'build'], webRoot, process.env);
+		run('npm', ['run', 'build'], webRoot, {
+			...process.env,
+			BENCHWARMER_UI_BUILD_DIR: builtUiRoot
+		});
 		run('uv', ['run', 'alembic', 'upgrade', 'head'], repositoryRoot, apiEnvironment);
 		run(
 			'uv',
@@ -175,6 +179,21 @@ export async function startFoundation(): Promise<Foundation> {
 			repositoryRoot,
 			apiEnvironment
 		);
+		if (conversations) {
+			run(
+				'uv',
+				[
+					'run',
+					'python',
+					'-m',
+					'benchwarmer.services.demo_conversations',
+					'--load',
+					conversationFixturePath
+				],
+				repositoryRoot,
+				apiEnvironment
+			);
+		}
 		await startApi();
 
 		return {

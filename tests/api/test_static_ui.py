@@ -28,6 +28,7 @@ def test_serves_exact_built_assets_and_spa_fallback(tmp_path: Path) -> None:
     asset = client.get("/assets/app.js")
     route = client.get("/sources")
     root = client.head("/")
+    direct_shell = client.get("/200.html")
 
     assert asset.status_code == 200
     assert asset.text == "console.log('asset');"
@@ -37,6 +38,8 @@ def test_serves_exact_built_assets_and_spa_fallback(tmp_path: Path) -> None:
     assert route.headers["content-type"].startswith("text/html")
     assert root.status_code == 200
     assert root.text == ""
+    for shell in (route, root, direct_shell):
+        assert shell.headers["cache-control"] == "no-cache"
 
 
 def test_static_fallback_does_not_mask_api_or_asset_errors(tmp_path: Path) -> None:
