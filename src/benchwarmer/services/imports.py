@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime as dt
-import hashlib
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,7 +21,7 @@ from benchwarmer.adapters.file_conversations import (
     FileConversationError,
     FileImportResult,
 )
-from benchwarmer.adapters.pi.reader import import_pi_directory, import_pi_session
+from benchwarmer.adapters.pi.reader import import_captured_pi
 from benchwarmer.config import BenchwarmerSettings
 from benchwarmer.models.import_batch import ImportBatch
 from benchwarmer.models.source import Source
@@ -110,20 +110,6 @@ def list_import_batches(
     )
 
 
-def _content_key(path: Path) -> str:
-    """A key that repeats only while the files under ``path`` are unchanged."""
-    digest = hashlib.sha256()
-    files = sorted(path.rglob("*")) if path.is_dir() else [path]
-    for file in files:
-        if not file.is_file():
-            continue
-        stat = file.stat()
-        digest.update(
-            f"{file.relative_to(path.parent).as_posix()}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode()
-        )
-    return digest.hexdigest()
-
-
 def run_file_import(
     settings: BenchwarmerSettings,
     session: Session,
@@ -147,20 +133,19 @@ def run_file_import(
 
     started = now or dt.datetime.now(dt.UTC)
     batch_id = f"{kind}-ui-{started.strftime('%Y%m%dT%H%M%S%fZ')}"
-    idempotency_key = _content_key(path)
     try:
         if kind == "pi":
-            importer = import_pi_directory if path.is_dir() else import_pi_session
+            result: FileImportResult = import_captured_pi(
+                settings, session, source_id=source_id, path=path, batch_id=batch_id
+            )
         else:
-            importer = import_chatgpt_export
-        result: FileImportResult = importer(
-            settings,
-            session,
-            source_id=source_id,
-            path=path,
-            batch_id=batch_id,
-            idempotency_key=idempotency_key,
-        )
+            result = import_chatgpt_export(
+                settings,
+                session,
+                source_id=source_id,
+                path=path,
+                batch_id=batch_id,
+            )
     except FileConversationError as error:
         # The importer wrote nothing; record the failed attempt so the history shows it.
         session.rollback()
@@ -170,7 +155,7 @@ def run_file_import(
                 ImportBatch(
                     id=batch_id,
                     source_id=source_id,
-                    idempotency_key=f"{idempotency_key}:{batch_id}",
+                    idempotency_key=f"failed:{uuid4().hex}",
                     outcome="failed",
                     started_at=started,
                     completed_at=max(completed, started),

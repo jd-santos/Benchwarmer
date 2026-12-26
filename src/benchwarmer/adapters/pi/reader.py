@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,13 @@ from benchwarmer.adapters.file_conversations import (
     event,
     import_file_conversations,
 )
+from benchwarmer.adapters.pi.capture import PiCaptureError, capture_pi_file
 from benchwarmer.config import BenchwarmerSettings
 
-ADAPTER_VERSION = "1"
+ADAPTER_VERSION = "2"
+_HOST_FILE_LIMIT = 64 * 1024 * 1024
+_HOST_TOTAL_LIMIT = 256 * 1024 * 1024
+_HOST_SESSION_LIMIT = 10_000
 
 
 def _timestamp(value: object) -> str | None:
@@ -165,6 +170,38 @@ def read_pi_session(path: Path) -> FileConversation:
     return parse_pi_session(raw)
 
 
+def _session_title(entries: list[dict[str, Any]]) -> str | None:
+    for row in reversed(entries):
+        if row.get("type") == "session_info":
+            name = row.get("name")
+            # Pi uses the latest entry in file order. An empty name clears it.
+            return (name.strip() or None) if isinstance(name, str) else None
+    return None
+
+
+def _entry_extensions(row: dict[str, Any]) -> dict[str, object]:
+    kind = row.get("type")
+    extensions: dict[str, object] = {
+        "pi_entry_type": kind if isinstance(kind, str) else "unknown"
+    }
+    summary = row.get("summary")
+    if kind not in ("compaction", "branch_summary") or not (
+        isinstance(summary, str) and summary.strip()
+    ):
+        return extensions
+    captured = {"text": summary}
+    native_key, field = (
+        ("fromId", "from_native_id")
+        if kind == "branch_summary"
+        else ("firstKeptEntryId", "first_kept_native_id")
+    )
+    scope_id = row.get(native_key)
+    if isinstance(scope_id, str) and scope_id:
+        captured[field] = scope_id
+    extensions["pi_summary"] = captured
+    return extensions
+
+
 def parse_pi_session(raw: bytes | str) -> FileConversation:
     """Parse complete Pi session content already in memory; nothing is persisted."""
     try:
@@ -204,14 +241,15 @@ def parse_pi_session(raw: bytes | str) -> FileConversation:
     for index, row in enumerate(entries, start=1):
         entry_id = row["id"]
         native_type = row.get("type")
-        message = row.get("message") if isinstance(row.get("message"), dict) else {}
+        raw_message = row.get("message")
+        message = raw_message if isinstance(raw_message, dict) else {}
         native_role = message.get("role")
         role = {
             "user": "user",
             "assistant": "assistant",
             "toolResult": "tool",
             "system": "system",
-        }.get(native_role, "unknown")
+        }.get(native_role if isinstance(native_role, str) else "", "unknown")
         kind = (
             "message"
             if native_type == "message"
@@ -232,11 +270,7 @@ def parse_pi_session(raw: bytes | str) -> FileConversation:
                 role,
                 _timestamp(row.get("timestamp")),
                 parts,
-                {
-                    "pi_entry_type": native_type
-                    if isinstance(native_type, str)
-                    else "unknown"
-                },
+                _entry_extensions(row),
             )
         )
         if isinstance(message.get("usage"), dict):
@@ -254,6 +288,9 @@ def parse_pi_session(raw: bytes | str) -> FileConversation:
     # the private snapshot until a caller can resolve it within a known scope.
     relationships = ()
     metadata: list[tuple[str, object]] = []
+    title = _session_title(entries)
+    if title is not None:
+        metadata.append(("title", title))
     if usage:
         metadata.append(("usage_observations", usage))
     return FileConversation(
@@ -298,17 +335,65 @@ def import_pi_session(
     )
 
 
-def read_pi_directory(path: Path) -> tuple[FileConversation, ...]:
-    """Read all persisted sessions below one explicitly configured Pi directory."""
+def _session_files(path: Path, *, limit: int | None = None) -> list[Path]:
     if not path.is_absolute() or path.is_symlink() or not path.is_dir():
         raise FileConversationError("Pi session directory is unusable")
-    files = sorted(path.rglob("*.jsonl"))
+    files: list[Path] = []
+    for file in path.rglob("*.jsonl"):
+        if limit is not None and len(files) == limit:
+            raise FileConversationError("Pi refresh exceeds the session count limit")
+        files.append(file)
     if not files:
         raise FileConversationError("Pi session directory contains no sessions")
-    items = tuple(read_pi_session(file) for file in files)
+    return sorted(files)
+
+
+def read_pi_directory(path: Path) -> tuple[FileConversation, ...]:
+    """Read all persisted sessions below one explicitly configured Pi directory."""
+    items = tuple(read_pi_session(file) for file in _session_files(path))
     if len({item.native_id for item in items}) != len(items):
         raise FileConversationError("Pi session identities are duplicated")
     return items
+
+
+def import_captured_pi(
+    settings: BenchwarmerSettings,
+    session: Session,
+    *,
+    source_id: str,
+    path: Path,
+    batch_id: str,
+) -> FileImportResult:
+    """Import the exact bytes fingerprinted by a host-local refresh."""
+    root = path if path.is_dir() else path.parent
+    files = _session_files(path, limit=_HOST_SESSION_LIMIT) if root == path else [path]
+    digest = hashlib.sha256(f"pi-host:{ADAPTER_VERSION}\0".encode())
+    items: list[FileConversation] = []
+    remaining = _HOST_TOTAL_LIMIT
+    for file in files:
+        if remaining == 0:
+            raise FileConversationError("Pi refresh exceeds the total byte limit")
+        try:
+            captured = capture_pi_file(
+                root, file.relative_to(root), max_bytes=min(_HOST_FILE_LIMIT, remaining)
+            )
+        except PiCaptureError as error:
+            raise FileConversationError(
+                f"{error}; host-local refresh has per-file and total size limits"
+            ) from None
+        remaining -= len(captured.raw)
+        items.append(parse_pi_session(captured.raw))
+        digest.update(bytes.fromhex(captured.sha256))
+    return import_file_conversations(
+        settings,
+        session,
+        source_id=source_id,
+        source_kind="pi",
+        batch_id=batch_id,
+        idempotency_key=f"pi-host:{digest.hexdigest()}",
+        items=tuple(items),
+        adapter_version=ADAPTER_VERSION,
+    )
 
 
 def import_pi_directory(

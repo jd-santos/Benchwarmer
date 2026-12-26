@@ -45,6 +45,8 @@ const conversations: ConversationsResponse = {
 			last_activity_at: null,
 			event_count: 10,
 			message_count: 6,
+			observed_user_turn_count: 2,
+			topic_suggestions: null,
 			branch_count: 1,
 			relationship_counts: {},
 			coverage: {},

@@ -109,7 +109,7 @@ brew install pkgconf openssl@3 bzip2 xz readline ncurses libffi
 ```
 
 The provisioner validates exact Python and SQLite versions, an OpenSSL 3.x TLS
-runtime, and the required standard-library modules. Builds use an owned `mkdir`
+runtime, FTS5 trigram support, and the required standard-library modules. Builds use an owned `mkdir`
 lock and a unique same-filesystem staging directory. Source archives are both
 SHA-256 verified before either is extracted.
 
@@ -144,13 +144,13 @@ valid-runtime check. The equivalent explicit setup is:
 RUNTIME_ROOT_INPUT=$BENCHWARMER_RUNTIME_ROOT
 scripts/build-python-runtime.sh
 ROOT=$(CDPATH= cd -- "$RUNTIME_ROOT_INPUT" && pwd)
-export UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4/bin/python3.13"
+export UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4-fts5/bin/python3.13"
 uv sync --locked --dev
 ```
 
 Keep `UV_PYTHON` exported for all later `uv run`, `uv add`, `uv sync`, and other
 `uv` commands that use the custom root. Alternatively, prefix each command with
-the same `UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4/bin/python3.13"`
+the same `UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4-fts5/bin/python3.13"`
 assignment.
 
 A fresh successful publication removes an existing project virtual environment.

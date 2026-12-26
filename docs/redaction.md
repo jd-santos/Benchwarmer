@@ -49,7 +49,8 @@ the `case`, `candidate`, and `judge` sections, in a fixed order. The same
 original value therefore maps to the same placeholder wherever it appears, so
 a judge can still see that the host the candidate was asked about is the host
 in the historical answer, without seeing the host. The fixture anonymizer
-applies the same rule to a conversation's title and every block.
+applies the same rule to a conversation's title, every block, and captured Pi
+compaction and branch summary text. Summary scope references are unchanged.
 
 The scrubber rewrites only text: block text, titles, summaries, objectives,
 family names, native ids, reconstruction gaps, criterion statements and notes,
@@ -90,7 +91,7 @@ Every case record carries `case.redaction`:
 
 ```json
 {
-  "scrub_version": "benchwarmer.anonymize-1",
+  "scrub_version": "benchwarmer.anonymize-2",
   "term_count": 2,
   "term_list": { "name": "program", "version": 3 },
   "manifest": { "hostname": 2, "term": 5 }

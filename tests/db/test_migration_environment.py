@@ -85,7 +85,7 @@ def test_migration_commands_report_and_remove_the_latest_revision(
 
     upgrade = _run_alembic(root, "upgrade", "head")
     assert upgrade.returncode == 0, upgrade.stderr
-    assert _current_revision(BenchwarmerSettings(data_root=root)) == "0009"
+    assert _current_revision(BenchwarmerSettings(data_root=root)) == "0010"
 
     downgrade = _run_alembic(root, "downgrade", "base")
     assert downgrade.returncode == 0, downgrade.stderr
@@ -119,9 +119,22 @@ def test_offline_alembic_sql_does_not_create_the_configured_root(
 ) -> None:
     root = tmp_path / "private"
 
-    result = _run_alembic(root, "upgrade", "head", "--sql")
+    result = _run_alembic(root, "upgrade", "0009", "--sql")
 
     assert result.returncode == 0, result.stderr
+    assert not root.exists()
+
+
+def test_offline_search_backfill_requires_online_alembic(tmp_path: Path) -> None:
+    root = tmp_path / "private"
+
+    result = _run_alembic(root, "upgrade", "0009:0010", "--sql")
+
+    assert result.returncode != 0
+    assert "Run `uv run alembic upgrade head` without --sql." in (
+        result.stdout + result.stderr
+    )
+    assert "CREATE VIRTUAL TABLE" not in result.stdout
     assert not root.exists()
 
 

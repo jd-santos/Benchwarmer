@@ -163,7 +163,7 @@ regeneration, escalations, and retries beyond that scope need another approval.
 
 ## Discovery and ad hoc access
 
-The primary interface is a scrollable conversation list and readable transcript
+The primary interface is a conversation table and readable transcript
 with filters, source freshness, coverage, short summaries, and useful metadata.
 Expose branches and continuations without merging them into false history. Keep
 tool details and long content accessible without crowding the reading path.
@@ -174,6 +174,34 @@ Index coverage, stale enrichment, unsupported content, and pending embeddings
 must be visible. No hidden query-embedding call is triggered by typing. Start with
 text/filter fallback; semantic search needs approved precomputation or an explicit
 bounded query action. Search hits cite the relevant source passage.
+
+Keyword search matches literal, case-insensitive substrings in the latest
+revision's title, message text, reasoning, and captured tool text. SQLite FTS5
+narrows candidates for queries with a span of at least three folded characters.
+Shorter queries still scan the filtered revisions. Hits, counts, and passage
+links come from the original normalized fields, not from the index. Filtering,
+sorting, and grouping apply before pagination. The index is local to the private
+library and does not trigger model work.
+
+`GET /api/v1/conversations` reports `observed_user_turn_count` for the latest
+revision. It counts captured user message events once across the tree, not
+assistant replies or tool activity. Read it alongside `coverage.messages`; a
+partial capture can undercount. It is not a measure of human participation.
+
+Pass `include_topics=true` to get optional topic suggestions on the returned
+page. Each suggestion includes a stable topic ID, rules version, matched alias,
+and a title or user-text evidence reference. An empty list means no rule
+matched; `null` means suggestions were not requested. The alias catalog in
+`src/benchwarmer/topics.py` can grow without a database migration. Suggestions
+are computed locally, never persisted by the read, and do not confirm areas,
+work types, or project memberships.
+
+Pi imports the latest recorded session name as an imported title. If the name
+is absent or cleared, the conversation table retains its opening-text fallback.
+The detail API preserves Pi summaries in `event.extensions.pi_summary` on
+their original events. `first_kept_native_id` identifies the start of retained
+context after compaction; `from_native_id` identifies the branch leaf that a
+branch summary describes. Neither summary represents the whole conversation.
 
 Provide a documented, versioned local query/read interface and private dataset
 export for scripts and notebooks, so ad hoc evaluation projects do not depend on

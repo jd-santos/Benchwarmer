@@ -15,7 +15,7 @@ commands from the repository root.
 PROJECT_ROOT=$PWD
 RUNTIME_ROOT_INPUT=${BENCHWARMER_RUNTIME_ROOT:-"$PROJECT_ROOT/.benchwarmer"}
 ROOT=$(CDPATH= cd -- "$RUNTIME_ROOT_INPUT" && pwd)
-NAME=python-3.13.15-sqlite-3.53.4
+NAME=python-3.13.15-sqlite-3.53.4-fts5
 FINAL="$ROOT/$NAME"
 LOCK="$ROOT/.$NAME.lock"
 STAGE="$ROOT/.$NAME.staging.REPLACE_WITH_EXACT_LISTED_SUFFIX"
@@ -30,7 +30,7 @@ cc -std=c11 -Wall -Wextra -Werror \
 the recovered or rebuilt runtime also needs the canonical interpreter override:
 
 ```bash
-export UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4/bin/python3.13"
+export UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4-fts5/bin/python3.13"
 ```
 
 Keep it exported through validation and `uv sync`, or prefix each `uv` command

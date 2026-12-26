@@ -81,7 +81,7 @@ def test_check_passes_for_the_scrubbed_fixture_and_flags_drift_and_leaks(
     assert passing.json() == {
         "schema_version": 1,
         "producer": "benchwarmer.anonymize",
-        "producer_version": "1",
+        "producer_version": "2",
         "native_id": "synthetic-pi-anonymizer",
         "fidelity": [],
         "leaks": [],

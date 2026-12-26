@@ -43,6 +43,16 @@ def validate_runtime(expected_python: str, expected_sqlite: str) -> str:
             f"expected SQLite {expected_sqlite}, found SQLite {observed_sqlite}"
         )
 
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute(
+            "CREATE VIRTUAL TABLE probe USING fts5(body, tokenize='trigram')"
+        )
+    except sqlite3.OperationalError as error:
+        raise RuntimeError("SQLite FTS5 with trigram support is unavailable") from error
+    finally:
+        connection.close()
+
     ssl = modules["ssl"]
     openssl_version = ssl.OPENSSL_VERSION
     openssl_info = ssl.OPENSSL_VERSION_INFO
