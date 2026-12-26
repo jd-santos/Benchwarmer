@@ -169,6 +169,19 @@ function isStringRecord(
 	return isRecord(value) && Object.values(value).every(check);
 }
 
+function isTopicSuggestion(value: unknown): boolean {
+	return (
+		isRecord(value) &&
+		typeof value.topic_id === 'string' &&
+		typeof value.label === 'string' &&
+		isCount(value.rules_version) &&
+		typeof value.matched_alias === 'string' &&
+		(value.field === 'title' || value.field === 'user_text') &&
+		isNullableString(value.event_id) &&
+		isNullableString(value.block_id)
+	);
+}
+
 function isConversationSummary(value: unknown): value is ConversationSummary {
 	return (
 		isRecord(value) &&
@@ -186,6 +199,10 @@ function isConversationSummary(value: unknown): value is ConversationSummary {
 		isNullableString(value.last_activity_at) &&
 		isCount(value.event_count) &&
 		isCount(value.message_count) &&
+		isCount(value.observed_user_turn_count) &&
+		(value.topic_suggestions === null ||
+			(Array.isArray(value.topic_suggestions) &&
+				value.topic_suggestions.every(isTopicSuggestion))) &&
 		isCount(value.branch_count) &&
 		isStringRecord(value.relationship_counts, isCount) &&
 		isStringRecord(
@@ -655,6 +672,7 @@ export interface ConversationQuery {
 	activeSince?: string;
 	sort?: ConversationSort;
 	group?: ConversationGroup;
+	includeTopics?: boolean;
 	limit?: number;
 	offset?: number;
 }
@@ -669,6 +687,7 @@ export async function getConversations(
 	if (query.activeSince) params.set('active_since', query.activeSince);
 	if (query.sort) params.set('sort', query.sort);
 	if (query.group) params.set('group', query.group);
+	if (query.includeTopics) params.set('include_topics', 'true');
 	if (query.limit !== undefined) params.set('limit', String(query.limit));
 	if (query.offset) params.set('offset', String(query.offset));
 	const search = params.toString();

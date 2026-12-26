@@ -17,6 +17,16 @@ export interface SourceRef {
 	display_name: string;
 }
 
+export interface TopicSuggestion {
+	topic_id: string;
+	label: string;
+	rules_version: number;
+	matched_alias: string;
+	field: 'title' | 'user_text';
+	event_id: string | null;
+	block_id: string | null;
+}
+
 export interface ConversationSummary {
 	id: string;
 	source: SourceRef;
@@ -29,6 +39,8 @@ export interface ConversationSummary {
 	last_activity_at: string | null;
 	event_count: number;
 	message_count: number;
+	observed_user_turn_count: number;
+	topic_suggestions: TopicSuggestion[] | null;
 	branch_count: number;
 	relationship_counts: Record<string, number>;
 	coverage: Record<string, CoverageState>;
@@ -399,6 +411,7 @@ export class BenchwarmerApiError extends Error {
 export interface ListConversationsParams {
 	q?: string;
 	source_kind?: string;
+	include_topics?: boolean;
 	limit?: number;
 	offset?: number;
 }

@@ -6,7 +6,7 @@ summaries, or other generated content; absent source facts stay absent.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import datetime as dt
 from typing import Any, Literal, cast
 
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from benchwarmer.models.source import ConversationRevision, Source
 from benchwarmer.search_index import searchable_fields, title_text
+from benchwarmer.topics import TopicSuggestion, suggest_topics
 
 MAX_MATCHES_PER_CONVERSATION = 3
 SNIPPET_RADIUS = 60
@@ -64,11 +65,13 @@ class ConversationSummary:
     last_activity_at: dt.datetime | None
     event_count: int
     message_count: int
+    observed_user_turn_count: int
     branch_count: int
     relationship_counts: dict[str, int]
     coverage: dict[str, str]
     match_count: int
     matches: tuple[SearchHit, ...]
+    topic_suggestions: tuple[TopicSuggestion, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +370,11 @@ def _summary(
         last_activity_at=timestamps[-1] if timestamps else None,
         event_count=len(events),
         message_count=sum(1 for event in events if event["kind"] == "message"),
+        observed_user_turn_count=sum(
+            1
+            for event in events
+            if event["kind"] == "message" and event["role"] == "user"
+        ),
         branch_count=len(_branches(events)),
         relationship_counts=relationship_counts,
         coverage=dict(document["coverage"]),
@@ -404,6 +412,21 @@ def _order_summaries(
         )
 
 
+def _topic_suggestions(
+    document: dict[str, Any], title: str | None
+) -> tuple[TopicSuggestion, ...]:
+    return suggest_topics(
+        title,
+        (
+            (event["id"], block["id"], block["text"])
+            for event in _events(document)
+            if event["kind"] == "message" and event["role"] == "user"
+            for block in event["content"]
+            if block["kind"] == "text" and isinstance(block["text"], str)
+        ),
+    )
+
+
 def list_conversations(
     session: Session,
     *,
@@ -413,6 +436,7 @@ def list_conversations(
     active_since: dt.date | None = None,
     sort: ConversationSort = "activity_desc",
     group: ConversationGroup = "none",
+    include_topics: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> ConversationPage:
@@ -421,6 +445,7 @@ def list_conversations(
     if needle == "":
         needle = None
     summaries: list[ConversationSummary] = []
+    topic_inputs: dict[str, dict[str, Any]] = {}
     for revision, source in _latest_revisions(
         session, needle=needle, source_id=source_id, source_kind=source_kind
     ):
@@ -433,9 +458,19 @@ def list_conversations(
         ):
             continue
         summaries.append(summary)
+        if include_topics:
+            topic_inputs[summary.id] = revision.document
 
     _order_summaries(summaries, sort, group)
     items = summaries[offset : offset + limit]
+    if include_topics:
+        items = [
+            replace(
+                item,
+                topic_suggestions=_topic_suggestions(topic_inputs[item.id], item.title),
+            )
+            for item in items
+        ]
     return ConversationPage(
         items=tuple(items),
         total=len(summaries),

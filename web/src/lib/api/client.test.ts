@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	ApiClientError,
 	exportTask,
+	getConversations,
 	getHealth,
 	getRuns,
 	getSources,
@@ -51,6 +52,20 @@ function jsonResponse(body: unknown): Response {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+describe('getConversations', () => {
+	it.each([
+		[undefined, '/api/v1/conversations'],
+		[false, '/api/v1/conversations'],
+		[true, '/api/v1/conversations?include_topics=true']
+	])('requests topic suggestions only when opted in (%s)', async (includeTopics, path) => {
+		const page = { items: [], total: 0, limit: 50, offset: 0 };
+		const request = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(page));
+
+		await expect(getConversations({ includeTopics }, { fetch: request })).resolves.toEqual(page);
+		expect(request.mock.calls[0]?.[0]).toBe(path);
+	});
 });
 
 describe('getHealth', () => {
