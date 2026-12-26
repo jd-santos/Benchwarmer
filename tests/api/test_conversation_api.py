@@ -9,6 +9,7 @@ import subprocess
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from benchwarmer.adapters.file_conversations import (
     FileConversation,
@@ -22,10 +23,9 @@ from benchwarmer.models import Source
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 
 
-def _migrated_settings(tmp_path: Path) -> BenchwarmerSettings:
-    root = tmp_path / "private"
+def _migrate(root: Path, target: str) -> None:
     result = subprocess.run(
-        ["uv", "run", "alembic", "upgrade", "head"],
+        ["uv", "run", "alembic", "upgrade", target],
         cwd=_REPOSITORY_ROOT,
         env=os.environ | {"BENCHWARMER_DATA_ROOT": str(root)},
         check=False,
@@ -33,6 +33,11 @@ def _migrated_settings(tmp_path: Path) -> BenchwarmerSettings:
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _migrated_settings(tmp_path: Path, target: str = "head") -> BenchwarmerSettings:
+    root = tmp_path / "private"
+    _migrate(root, target)
     return BenchwarmerSettings(data_root=root)
 
 
@@ -149,8 +154,8 @@ def _hermes_pair() -> tuple[FileConversation, ...]:
     return parent, child
 
 
-def _library(tmp_path: Path) -> BenchwarmerSettings:
-    settings = _migrated_settings(tmp_path)
+def _library(tmp_path: Path, target: str = "head") -> BenchwarmerSettings:
+    settings = _migrated_settings(tmp_path, target)
     engine = create_engine(settings)
     factory = create_session_factory(engine)
     try:
@@ -369,6 +374,59 @@ def test_search_matches_only_the_latest_revision(tmp_path: Path) -> None:
     body = client.get("/api/v1/conversations", params={"q": "order history"}).json()
 
     assert [item["native_id"] for item in body["items"]] == ["refund-session"]
+
+
+def test_search_backfills_existing_revisions_and_indexes_reimports(
+    tmp_path: Path,
+) -> None:
+    settings = _library(tmp_path, target="0009")
+    _migrate(settings.data_root, "head")
+    client = TestClient(create_app(settings))
+    url = "/api/v1/conversations"
+
+    def results(query: str) -> dict:
+        response = client.get(url, params={"q": query})
+        assert response.status_code == 200
+        return response.json()
+
+    assert results("order history")["total"] == 1
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("VACUUM")
+        for _ in range(2):
+            with factory() as session:
+                import_file_conversations(
+                    settings,
+                    session,
+                    source_id="src-pi",
+                    source_kind="pi",
+                    batch_id="batch-pi-3",
+                    idempotency_key="pi-3",
+                    items=(_refund('Straße, use "literal". Before\0after.'),),
+                    adapter_version="test-1",
+                    captured_at=dt.datetime(2026, 3, 4, tzinfo=dt.UTC),
+                )
+        with factory() as session:
+            assert session.scalar(text("SELECT count(*) FROM conversation_search")) == 5
+            assert (
+                session.scalar(text("SELECT count(*) FROM conversation_search_keys"))
+                == 5
+            )
+    finally:
+        engine.dispose()
+
+    assert results("order history")["total"] == 0
+    for query in ("TRASSE", '"literal"', "before\0after", "ße"):
+        result = results(query)
+        assert result["total"] == 1
+        match = result["items"][0]["matches"][0]
+        assert match["event_id"] and match["block_id"]
+    assert (
+        results("investigation\nI need")["total"] == 0
+    )  # Spans title and first block.
+    assert results('literal" OR policy')["total"] == 0  # Not FTS query syntax.
 
 
 def test_detail_returns_events_branches_and_revisions(tmp_path: Path) -> None:

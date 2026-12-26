@@ -163,7 +163,7 @@ regeneration, escalations, and retries beyond that scope need another approval.
 
 ## Discovery and ad hoc access
 
-The primary interface is a scrollable conversation list and readable transcript
+The primary interface is a conversation table and readable transcript
 with filters, source freshness, coverage, short summaries, and useful metadata.
 Expose branches and continuations without merging them into false history. Keep
 tool details and long content accessible without crowding the reading path.
@@ -174,6 +174,14 @@ Index coverage, stale enrichment, unsupported content, and pending embeddings
 must be visible. No hidden query-embedding call is triggered by typing. Start with
 text/filter fallback; semantic search needs approved precomputation or an explicit
 bounded query action. Search hits cite the relevant source passage.
+
+Keyword search matches literal, case-insensitive substrings in the latest
+revision's title, message text, reasoning, and captured tool text. SQLite FTS5
+narrows candidates for queries with a span of at least three folded characters.
+Shorter queries still scan the filtered revisions. Hits, counts, and passage
+links come from the original normalized fields, not from the index. Filtering,
+sorting, and grouping apply before pagination. The index is local to the private
+library and does not trigger model work.
 
 Provide a documented, versioned local query/read interface and private dataset
 export for scripts and notebooks, so ad hoc evaluation projects do not depend on

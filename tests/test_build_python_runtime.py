@@ -19,7 +19,7 @@ PYTHON_VERSION = "3.13.15"
 PYTHON_SHA256 = "1e66a7945a48390ee4c2a4268a0e4185884059a13c4aab6d148aa208deea4a76"
 SQLITE_VERSION = "3.53.4"
 SQLITE_SHA256 = "0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9516eb9c"
-RUNTIME_NAME = f"python-{PYTHON_VERSION}-sqlite-{SQLITE_VERSION}"
+RUNTIME_NAME = f"python-{PYTHON_VERSION}-sqlite-{SQLITE_VERSION}-fts5"
 RUNTIME_OWNER = "benchwarmer-python-runtime-v1"
 RUNTIME_OWNER_FILE = ".benchwarmer-runtime-owner"
 LOCK_NAME = f".{RUNTIME_NAME}.lock"
@@ -706,7 +706,7 @@ def test_recovery_document_matches_create_only_model() -> None:
 
 def test_custom_runtime_uv_guidance_is_documented() -> None:
     required_assignment = (
-        'UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4/bin/python3.13"'
+        'UV_PYTHON="$ROOT/python-3.13.15-sqlite-3.53.4-fts5/bin/python3.13"'
     )
     assert required_assignment in README.read_text()
     assert required_assignment in RECOVERY_DOC.read_text()

@@ -33,7 +33,7 @@ reject_unsafe_path BENCHWARMER_RUNTIME_ROOT "$runtime_root"
 reject_unsafe_path TMPDIR "$tmp_root"
 mkdir -p "$runtime_root"
 runtime_root=$(CDPATH= cd -- "$runtime_root" && pwd)
-runtime_name="python-$PYTHON_VERSION-sqlite-$SQLITE_VERSION"
+runtime_name="python-$PYTHON_VERSION-sqlite-$SQLITE_VERSION-fts5"
 runtime="$runtime_root/$runtime_name"
 python="$runtime/bin/python3.13"
 lock_dir="$runtime_root/.$runtime_name.lock"
@@ -326,7 +326,7 @@ tar -xf "$sqlite_archive" -C "$build_dir"
 sqlite_prefix="$build_dir/sqlite"
 (
     cd "$build_dir/sqlite-autoconf-$SQLITE_ARCHIVE_VERSION"
-    CFLAGS="${CFLAGS:-} -fPIC" ./configure \
+    CFLAGS="${CFLAGS:-} -fPIC -DSQLITE_ENABLE_FTS5" ./configure \
         --prefix="$sqlite_prefix" --disable-shared --enable-static
     make -j "$jobs"
     make install

@@ -10,12 +10,12 @@ from dataclasses import dataclass
 import datetime as dt
 from typing import Any, Literal, cast
 
-from sqlalchemy import String, cast as sql_cast, func, select
+from sqlalchemy import String, cast as sql_cast, func, select, text as sql_text
 from sqlalchemy.orm import Session
 
 from benchwarmer.models.source import ConversationRevision, Source
+from benchwarmer.search_index import searchable_fields, title_text
 
-SEARCHABLE_BLOCK_KINDS = frozenset({"text", "reasoning", "tool_call", "tool_result"})
 MAX_MATCHES_PER_CONVERSATION = 3
 SNIPPET_RADIUS = 60
 PREVIEW_LENGTH = 160
@@ -144,7 +144,13 @@ class ConversationDetail:
     branches: tuple[Branch, ...]
 
 
-def _latest_revisions(session: Session) -> list[tuple[ConversationRevision, Source]]:
+def _latest_revisions(
+    session: Session,
+    *,
+    needle: str | None = None,
+    source_id: str | None = None,
+    source_kind: str | None = None,
+) -> list[tuple[ConversationRevision, Source]]:
     ranked = select(
         ConversationRevision.id,
         func.row_number()
@@ -161,26 +167,36 @@ def _latest_revisions(session: Session) -> list[tuple[ConversationRevision, Sour
         )
         .label("rank"),
     ).subquery()
-    rows = session.execute(
+    statement = (
         select(ConversationRevision, Source)
         .join(ranked, ranked.c.id == ConversationRevision.id)
         .join(Source, Source.id == ConversationRevision.source_id)
         .where(ranked.c.rank == 1)
-    ).all()
+    )
+    if source_id is not None:
+        statement = statement.where(Source.id == source_id)
+    if source_kind is not None:
+        statement = statement.where(Source.kind == source_kind)
+    if needle is not None:
+        # MATCH cannot represent NUL; index a required segment and verify the full
+        # literal below. Strings shorter than three code points have no trigram.
+        segment = max(needle.split("\0"), key=len)
+        if len(segment) >= 3:
+            statement = statement.where(
+                sql_text("""
+                    conversation_revisions.id IN (
+                        SELECT revision_id FROM conversation_search
+                        JOIN conversation_search_keys ON search_id = conversation_search.rowid
+                        WHERE conversation_search MATCH :phrase
+                    )
+                """).bindparams(phrase='"' + segment.replace('"', '""') + '"')
+            )
+    rows = session.execute(statement).all()
     return [(row[0], row[1]) for row in rows]
 
 
 def _events(document: dict[str, Any]) -> list[dict[str, Any]]:
     return cast(list[dict[str, Any]], document["events"])
-
-
-def _title(document: dict[str, Any]) -> str | None:
-    for entry in document["metadata"]:
-        if entry["name"] == "title" and isinstance(entry["value"], str):
-            value = entry["value"].strip()
-            if value:
-                return value
-    return None
 
 
 def _preview(events: list[dict[str, Any]]) -> str | None:
@@ -308,13 +324,8 @@ def _search(
                 )
             position = folded.find(needle, position + len(needle))
 
-    if title is not None:
-        scan(title, "title", None, None)
-    for event in _events(document):
-        for block in event["content"]:
-            text = block["text"]
-            if block["kind"] in SEARCHABLE_BLOCK_KINDS and isinstance(text, str):
-                scan(text, block["kind"], event["id"], block["id"])
+    for field in searchable_fields(document, title):
+        scan(*field)
     return count, tuple(hits)
 
 
@@ -323,10 +334,16 @@ def _summary(
     source: Source,
     *,
     needle: str | None = None,
-) -> ConversationSummary:
+) -> ConversationSummary | None:
     document = revision.document
     events = _events(document)
-    title = _title(document)
+    title = title_text(document)
+    match_count, matches = (
+        _search(document, title, needle) if needle is not None else (0, ())
+    )
+    # Index candidates can include matches that span two indexed fields.
+    if needle is not None and match_count == 0:
+        return None
     timestamps = sorted(
         _parse_timestamp(event["occurred_at"])
         for event in events
@@ -336,9 +353,6 @@ def _summary(
     for relationship in document["relationships"]:
         kind = relationship["kind"]
         relationship_counts[kind] = relationship_counts.get(kind, 0) + 1
-    match_count, matches = (
-        _search(document, title, needle) if needle is not None else (0, ())
-    )
     return ConversationSummary(
         id=document["id"],
         source=SourceRef(
@@ -407,13 +421,11 @@ def list_conversations(
     if needle == "":
         needle = None
     summaries: list[ConversationSummary] = []
-    for revision, source in _latest_revisions(session):
-        if source_id is not None and source.id != source_id:
-            continue
-        if source_kind is not None and source.kind != source_kind:
-            continue
+    for revision, source in _latest_revisions(
+        session, needle=needle, source_id=source_id, source_kind=source_kind
+    ):
         summary = _summary(revision, source, needle=needle)
-        if needle is not None and summary.match_count == 0:
+        if summary is None:
             continue
         if active_since is not None and (
             summary.last_activity_at is None
@@ -421,9 +433,11 @@ def list_conversations(
         ):
             continue
         summaries.append(summary)
+
     _order_summaries(summaries, sort, group)
+    items = summaries[offset : offset + limit]
     return ConversationPage(
-        items=tuple(summaries[offset : offset + limit]),
+        items=tuple(items),
         total=len(summaries),
         limit=limit,
         offset=offset,
@@ -524,8 +538,10 @@ def get_conversation(
         for item in relationships
     }
     resolved = _conversation_ids_by_target(session, targets)
+    summary = _summary(selected, source)
+    assert summary is not None  # No search predicate on detail reads.
     return ConversationDetail(
-        summary=_summary(selected, source),
+        summary=summary,
         is_latest=selected.id == latest_revision.id,
         revisions=tuple(
             RevisionRef(revision=row.revision, captured_at=row.captured_at)
